@@ -8,7 +8,7 @@ Central CI for Ansible roles. A role repo holds only role code. Jenkins brings t
 
 ## How it works
 
-![What the pipeline does: any role gets quick checks and a container test on a branch, quick checks and a test on a fresh real RHEL 9 VM when asking to merge, and a permanent version tag after the merge. Any failed check stops there.](docs/ci/pipeline.svg)
+![What the pipeline does: any role gets quick checks and a container test on a branch, quick checks and a test on a fresh real RHEL 9 VM when asking to merge, and a permanent version tag after the merge. Any failed check stops there.](docs/images/pipeline.svg)
 
 | Event | Runs |
 | --- | --- |
@@ -20,13 +20,13 @@ A branch with an open PR builds as the PR only. `main` needs no tests: the PR mu
 
 ### Where things come from
 
-![Your role repo gives the code and, if you want, its own play and settings; ansible-pipeline gives the recipe and the tests; Jenkins joins them and tests a branch in a container, a pull request on a fresh real RHEL 9 VM.](docs/ci/where-things-come-from.svg)
+![Your role repo gives the code and, if you want, its own play and settings; ansible-pipeline gives the recipe and the tests; Jenkins joins them and tests a branch in a container, a pull request on a fresh real RHEL 9 VM.](docs/images/where-things-come-from.svg)
 
 The pipeline never names a role: Jenkins fills `scm` with the role, branch and commit being built, so the same file serves every role.
 
 ### Inside a test
 
-![Five steps: make the machine, set it up (the container gets the RHEL 9 minimal install, the VM registers with Red Hat), run the role, run it again (nothing may change), delete. Only steps 1 and 2 differ between the container and the VM.](docs/ci/inside-a-test.svg)
+![Five steps: make the machine, set it up (the container gets the RHEL 9 minimal install, the VM registers with Red Hat), run the role, run it again (nothing may change), delete. Only steps 1 and 2 differ between the container and the VM.](docs/images/inside-a-test.svg)
 
 | | Container test (branch) | VM test (pull request) |
 | --- | --- | --- |

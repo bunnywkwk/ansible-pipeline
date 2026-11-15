@@ -7,7 +7,7 @@ Nov 7, 2026 · @Aeron
 A lab of a full Ansible role delivery pipeline on Jenkins, built **CI first**. CD continues from CI's output: a tested version tag.
 
 - **CI (Batches 0–5):** one central pipeline in repo `ansible-pipeline` tests any role repo. Role repos hold only role code, with no Jenkinsfile. Jenkins watches each role repo, checks out its code, loads the Jenkinsfile from `ansible-pipeline` (Remote Jenkinsfile Provider plugin) and runs gitleaks, yamllint, ansible-lint, Checkov and Molecule. A green `main` gets a release tag. Every gate is proven by pushing a bad commit on purpose.
-- **CD (Batches 6–11):** Terraform creates RHEL 9 lab VMs from the golden image on the local KVM. A deployment repo pins role tags and holds variables per environment. A separate Jenkins job deploys to staging, smoke-tests it, waits for approval and rolls out to production. Every run writes a deploy record. A small read-only dashboard shows those records in plain language.
+- **CD:** moved on 2026-11-14 to its own plan, `~/ansible-deploy/PLAN.md`: production-style installs (kickstart, then the playbook pulled on the machine), air-gapped. CI's release tags are its input.
 
 **Changed 2026-11-07** from the first version of this plan:
 
@@ -33,41 +33,25 @@ A lab of a full Ansible role delivery pipeline on Jenkins, built **CI first**. C
 | RHEL versions | 9 only | One Molecule scenario: `default` |
 | Example role | `ansible-role-webserver`: nginx, custom index page, firewall port; also the template for new roles | Gives a clear smoke test later: HTTP 200 with the expected text |
 | Release tags | `VERSION` file in the role repo; Jenkins tags `v<VERSION>` on a green `main` | To release, bump `VERSION` in the pull request |
-| Lab VMs (CD) | Terraform with the libvirt provider on this workstation's KVM | User `jenkins` is already in the `libvirt` group |
-| Approval (CD) | Jenkins `input` step; the approver is you | Production waits until you click Proceed |
-
-**Open:** your GitHub username (needed in Batch 0), and the golden image's qcow2 path on the local KVM (needed in Batch 6).
 
 **Lab machines**
 
 | Name | Purpose | Built from |
 | --- | --- | --- |
 | This workstation | Jenkins controller; builds run on the built-in node | Fedora, already installed |
-| `lab-stg-01` | Short-lived staging target (CD): created at the start of each deploy, destroyed after its smoke test | Golden image on local KVM |
-| `lab-prd-01` | Production target (CD); stays up (`VM_COUNT=2` adds `lab-prd-02`) | Golden image on local KVM |
 
 ## Pipeline flow
 
 ```text
 ROLE CI · Jenkins role-ci/ · central Jenkinsfile from ansible-pipeline
-  Push or PR to ansible-role-<name> ──► Secrets ──► Lint ──► Security ──► Molecule ──► Release tag
-  (role code only, no Jenkinsfile)      gitleaks    yamllint  Checkov     ubi9-init    v<VERSION>, green main only
-                                                    ansible-lint                            │ tag
-                                                                                             ▼
-DEPLOYMENT REPO · platform engineer
-  Deployable release ◄── Review and merge ◄── Pre-deploy checks ◄── Version bump PR
-  (config at a git tag)                       (pins, vars, dry run)  (manual pin edit in lab)
-        │ ready
-        ▼
-CD · Jenkins cd/ · results on the dashboard
-  Deploy request ──► Staging ──────────► Approval ──────► Production
-  (Jenkins cd/        (deploy + smoke     (named           (rolling + verify)
-   job form)           tests)              approver)
+  Push or PR to ansible-role-<name> ──► Secrets ──► Lint ──► Security ──► Container or VM test ──► Release tag
+  (role code only, no Jenkinsfile)      gitleaks    yamllint  Checkov     branch: container        v<VERSION>, PR merge only
+                                                    ansible-lint          PR: RHEL 9 VM
 ```
 
 Batch 4b adds a **VM test** to CI after Molecule: the pull request's role runs on a short-lived RHEL 9 VM, then the VM is destroyed.
 
-Role code is tested once, in CI. CD only deploys tested tags and never re-runs role tests.
+Role code is tested once, in CI. CD (`ansible-deploy`) only deploys tested tags and never re-runs role tests.
 
 ## Progress tracker
 
@@ -82,13 +66,9 @@ Update the Status column as each batch finishes. A batch is Done only when every
 | 4 — Release and merge gate | CI | Green `main` produces a tag; red code cannot merge | Tag `v0.1.0`, GitHub rulesets | Done (2026-11-07); red-PR and tag-move checks not run, at your request |
 | 4b — PR test on a VM | CI | Every pull request also runs the role on a real RHEL 9 VM | Molecule `vm` scenario, one short-lived VM per build, required check | Done (2026-11-09); VM-only failure and red/aborted cleanup not run, at your request |
 | 5 — Any role, zero setup | CI | A second role gets CI without pipeline edits; CI docs done | Second role green, CI README and guides | Done (2026-11-10); `Jenkinsfile` change reaching both roles waits for the next real change |
-| 5b — Container like the VM | CI | Real roles pass the container test; roles bring their own play and site variables | Rocky Linux 9 container with the RHEL 9 minimal install; `ci/` folder in the role; scenarios `container`, `vm`, `shared` | Done (2026-11-13); Rocky image, VM path and a role `ci/` folder not yet run in Jenkins |
-| 6 — Lab VMs | CD | Terraform creates VMs on demand from the golden image | `infra-lab` repo, `infra/lab-vm` job | Not started |
-| 7 — Deployment repo | CD | Config that says what goes where, checked on change | `deploy-webserver` repo | Not started |
-| 8 — CD job | CD | Staging → approval → production in one Jenkins job | `cd/deploy-webserver` job + deploy records | Not started |
-| 9 — Rollback drill | CD | Prove you can go back a release | Release 2 deployed, then rolled back | Not started |
-| 10 — Dashboard | CD | Non-technical view of deploys and results | `cd-dashboard` web page | Not started |
-| 11 — Wrap-up | Both | Guides, lessons, next steps | READMEs + next-phase list | Not started |
+| 5b — Container like the VM | CI | Real roles pass the container test; roles bring their own play and site variables | Rocky Linux 9 container with the RHEL 9 minimal install; `ci/` folder in the role; scenarios `container`, `vm`, `shared` | Done (2026-11-13); Rocky image, VM path and a role `ci/` folder not yet run in Jenkins; k3s closed at your request (2026-11-14), not run |
+| 6–10 — CD | CD | — | — | Moved to `~/ansible-deploy/PLAN.md` (2026-11-14) |
+| 11 — Wrap-up | CI | Guides, lessons, next steps | READMEs + next-phase list | Guides done; lessons not started |
 
 ## How to work with Claude Code
 
@@ -109,8 +89,8 @@ Point Claude Code at this file with the prompt below. Start a new prompt at each
 
 ```text
 You are helping me build a lab of the Ansible role delivery pipeline in docs/PLAN.md:
-CI first (central Jenkinsfile, role repos without pipeline code), then CD. Jenkins on this workstation, GitHub,
-one example role "webserver", RHEL 9 golden-image VMs on local KVM for CD, Checkov, no secrets yet.
+CI (central Jenkinsfile, role repos without pipeline code); CD is in ~/ansible-deploy/PLAN.md. Jenkins on this workstation, GitHub,
+one example role "webserver", RHEL 9 golden-image VMs on local KVM for the PR test, Checkov, no secrets yet.
 We work batch by batch, Batch 0 to Batch 11, never skipping ahead.
 For the current batch:
 1. Restate its goal and list anything you need from me.
@@ -188,7 +168,7 @@ verifier:
 - `molecule test` passes on the workstation with the `/opt/ci` tools, including the idempotence step (second run: 0 changed).
 - `yamllint .`, `ansible-lint --profile production` and `checkov -d . --framework ansible` are clean on the role.
 
-**Moved (2026-11-07):** "run the role against the hardened `lab-stg-01`" moved to Batch 7, the first batch with a VM.
+**Moved (2026-11-07):** "run the role against the hardened `lab-stg-01`" moved to Batch 7, the first batch with a VM. (Covered since by the PR VM test, Batch 4b.)
 
 **Watch out:** on the hardened image, a non-standard port needs an SELinux port label (`community.general.seport`). Keep port 80 for the lab.
 
@@ -353,258 +333,27 @@ Release tags only a PR merge commit (two parents), so a new repo's first commit 
 
 - `ansible-role-jenkins` and `ansible-role-registry` pass the container test with nothing added to the role: passed (jenkins `staging` #5, registry `staging` #2).
 - A PR passes the VM test with `vm-test.sh` (plain `ansible-playbook`): not yet run.
+- `ansible-role-k3s` (`ci/group_vars` for the lab registry, no Argo CD in the container): closed at your request on 2026-11-14 to start CD; not run in Jenkins.
 
 
-## Batch 6 — Lab VMs with Terraform (CD starts here)
+## Batches 6–10 — moved
 
-**Goal:** Terraform, run only through Jenkins, creates lab VMs from the golden image on the local KVM on demand: one production VM, and a staging VM only during a deploy. Reuses the VM code from Batch 4b.
+CD is planned in `~/ansible-deploy/PLAN.md` (changed 2026-11-14: production-style installs replace the staging → production webserver lab that was here).
 
-| Environment | VMs | Lifetime |
-| --- | --- | --- |
-| staging | 1 (`lab-stg-01`) | Created by the CD job at the start of a deploy, destroyed after its smoke test |
-| production | 1 by default (`lab-prd-01`); `VM_COUNT=2` adds `lab-prd-02` | Stays up between deploys |
+## Batch 11 — Wrap-up
 
-**Steps**
-
-- [ ] Add pinned `terraform` and `tflint` to the workstation; add Jenkins folder `infra/` and credential `lab-ssh-key` (SSH private key for the `ansible` user on the VMs).
-- [ ] Create repo `infra-lab`. Write module `modules/rhel9_vm` (libvirt provider): a volume cloned from the golden image qcow2, CPU, memory, network and hostname; the `ansible` user and public key at first boot with cloud-init.
-- [ ] In `envs/lab/`, take two inputs, `environment` and `vm_count` (default 1), and name VMs `lab-stg-NN` or `lab-prd-NN`.
-- [ ] One Terraform workspace per environment, so destroying staging never touches production.
-- [ ] Write the inventory to `/var/lib/lab-inventory/<environment>/hosts.ini`; Ansible jobs read hosts from there.
-- [ ] State in a local directory owned by `jenkins`.
-- [ ] Job `infra/lab-vm` from `infra-lab/Jenkinsfile`, parameters `ACTION` (plan, apply, destroy), `ENVIRONMENT` (staging, production), `VM_COUNT` (default 1). Stages: `terraform fmt -check` → `validate` → `tflint` → Checkov (`--framework terraform`) → select workspace → plan (archived) → approval for production only → apply or destroy → `ansible all -m ping`.
-
-```hcl
-# envs/lab/main.tf (shape)
-variable "environment" { type = string }   # "staging" or "production"
-variable "vm_count" {
-  type    = number
-  default = 1
-}
-
-locals {
-  prefix = var.environment == "staging" ? "lab-stg" : "lab-prd"
-}
-
-module "vm" {
-  source         = "../../modules/rhel9_vm"
-  count          = var.vm_count
-  name           = format("%s-%02d", local.prefix, count.index + 1)
-  cpu            = 2
-  memory_mb      = 4096
-  golden_image   = var.golden_image
-  ssh_public_key = var.ansible_ssh_public_key
-}
-
-resource "local_file" "inventory" {
-  filename = "/var/lib/lab-inventory/${var.environment}/hosts.ini"
-  content  = templatefile("${path.module}/hosts.ini.tftpl", {
-    hosts = { for vm in module.vm : vm.name => vm.ip }
-  })
-}
-```
-
-**Done when**
-
-- `ACTION=apply ENVIRONMENT=production` creates only `lab-prd-01`, and its inventory pings SUCCESS.
-- `VM_COUNT=2` adds `lab-prd-02`; setting it back to 1 removes it.
-- `ACTION=apply ENVIRONMENT=staging` then `ACTION=destroy ENVIRONMENT=staging` creates and removes `lab-stg-01` without touching production.
-- A `plan` right after an apply shows no changes, and Checkov passes on the Terraform code.
-
-**Watch out:** the CIS Level 1 image restricts SSH (no root login, limited ciphers, sometimes an allow-list of users). Confirm the `ansible` user and the key type are allowed by the image's SSH settings.
-
-## Batch 7 — Deployment repo
-
-**Goal:** one repo, `deploy-webserver`, that says which role versions go to which hosts with which variables, checked on every change.
-
-**Files**
-
-| File | Holds |
-| --- | --- |
-| `requirements.yml` | `webserver` pinned to `v0.1.0` (tags only) |
-| `vars/common.yml` | `service_name: webserver`, `target_group: web`, `deploy_roles: [webserver]` |
-| `vars/staging.yml`, `vars/production.yml` | `webserver_message` per environment |
-| `/var/lib/lab-inventory/<environment>/hosts.ini` (on the workstation) | Written by Terraform; not committed |
-| `playbooks/site.yml` | The generic playbook below |
-| `playbooks/smoke.yml` | `uri` check per host: HTTP 200 and the page contains `webserver_message` |
-| `scripts/check_pins.py` | Fails if any role `version` is not a `v*` tag |
-| `Jenkinsfile.checks` | gitleaks, yamllint, ansible-lint, pin check, syntax check, staging `--check --diff` |
-
-```yaml
-# playbooks/site.yml — the role list is a variable, so no playbook is written per service
-- name: Deploy {{ service_name }}
-  hosts: "{{ target_group }}"
-  become: true
-  serial: "{{ deploy_serial | default([1, '50%']) }}"
-  max_fail_percentage: 0
-  vars_files:
-    - ../vars/common.yml
-    - "../vars/{{ deploy_env }}.yml"
-  tasks:
-    - name: Apply roles in order
-      ansible.builtin.include_role:
-        name: "{{ role_item }}"
-      loop: "{{ deploy_roles }}"
-      loop_control:
-        loop_var: role_item
-```
+**Goal:** the CI is documented well enough that someone else can repeat it.
 
 **Steps**
 
-- [ ] Create the files above; install roles with `ansible-galaxy install -r requirements.yml -p roles/`.
-- [ ] Create multibranch job `cd/deploy-webserver-checks` running `Jenkinsfile.checks` on pull requests.
-- [ ] After merging, tag the deploy repo `release-1`. Every deploy uses a deploy-repo tag.
-
-**Done when**
-
-- Running the role once against `lab-stg-01` works with firewalld on and SELinux enforcing (moved from Batch 1: the hardened image is the real test).
-- With a staging VM from `infra/lab-vm`: `ansible-playbook -i /var/lib/lab-inventory/staging/hosts.ini playbooks/site.yml -e deploy_env=staging` succeeds; a second run reports 0 changed.
-- `smoke.yml` passes against staging.
-- A pull request changing the pin to `version: main` fails the pin check.
-- A pull request setting `webserver_port: "abc"` fails the staging dry run (role argument validation).
-
-## Batch 8 — CD job
-
-**Goal:** one parameterized Jenkins job, `cd/deploy-webserver`, deploys a release to staging, waits for your approval, then rolls it out to production, and records the result.
-
-**Parameters:** `ENVIRONMENT` (staging or production), `RELEASE` (a deploy-repo tag such as `release-1`), `LIMIT` (optional host list).
-
-**Stages**
-
-1. Checkout the deploy repo at `RELEASE`.
-2. Install roles from `requirements.yml`.
-3. Preflight: syntax check and `ansible -m ping` on the target hosts.
-4. Create the staging VM (runs `infra/lab-vm` with `ENVIRONMENT=staging`), deploy and smoke-test it, then destroy it, even if the deploy failed.
-5. Production only: `--check --diff` preview saved as `prod-diff.txt`.
-6. Production only: approval with the Jenkins `input` step, reading the preview first.
-7. Production only: rolling deploy (1 host, then the rest), then smoke-test production.
-8. Always, even on failure: write `deploy-record.json` and archive it with `prod-diff.txt`.
-
-```groovy
-// Jenkinsfile.deploy (outline)
-pipeline {
-  agent { label 'ansible' }
-  options { disableConcurrentBuilds() }
-  parameters {
-    choice(name: 'ENVIRONMENT', choices: ['staging', 'production'])
-    string(name: 'RELEASE', defaultValue: 'release-1')
-    string(name: 'LIMIT', defaultValue: '')
-  }
-  stages {
-    stage('Checkout release')   { /* deploy repo at params.RELEASE */ }
-    stage('Install roles')      { /* ansible-galaxy install -r requirements.yml -p roles/ --force */ }
-    stage('Preflight')          { /* --syntax-check, ping */ }
-    stage('Create staging VM')  { /* build job: 'infra/lab-vm', ACTION=apply, ENVIRONMENT=staging */ }
-    stage('Deploy staging')     { /* site.yml -i /var/lib/lab-inventory/staging/hosts.ini -e deploy_env=staging */ }
-    stage('Smoke staging')      { /* smoke.yml */ }
-    stage('Production preview') { when { expression { params.ENVIRONMENT == 'production' } } /* --check --diff */ }
-    stage('Approval')           { when { expression { params.ENVIRONMENT == 'production' } }
-                                  steps { input message: 'Deploy to production?', submitter: '<your Jenkins user>' } }
-    stage('Deploy production')  { /* site.yml -i /var/lib/lab-inventory/production/hosts.ini -e deploy_env=production */ }
-    stage('Smoke production')   { /* smoke.yml */ }
-  }
-  post { always { /* destroy staging VM via infra/lab-vm, scripts/record_deploy.py, archiveArtifacts */ } }
-}
-```
-
-SSH to the VMs uses the `lab-ssh-key` credential through `sshagent`.
-
-**Deploy record** (one per run; the dashboard reads only this)
-
-```json
-{
-  "service": "webserver",
-  "environment": "production",
-  "release": "release-1",
-  "role_versions": {"webserver": "v0.1.0"},
-  "started_by": "aeron",
-  "approved_by": "aeron",
-  "started_at": "2026-11-07T10:02:00+08:00",
-  "finished_at": "2026-11-07T10:09:00+08:00",
-  "result": "SUCCESS",
-  "failed_stage": null,
-  "hosts": {"ok": 3, "changed": 2, "failed": 0},
-  "build_url": "http://localhost:8080/job/cd/job/deploy-webserver/12/"
-}
-```
-
-**Done when**
-
-- `ENVIRONMENT=staging` deploys and smoke-tests a fresh `lab-stg-01`, which no longer exists when the run ends.
-- `ENVIRONMENT=production` deploys staging, pauses at Approval with the preview available, then after Proceed updates `lab-prd-01` (with `VM_COUNT=2`, `lab-prd-01` before `lab-prd-02`).
-- Each run archives a `deploy-record.json` with the right result.
-- Failure drill: a release with `webserver_port: "abc"` fails at Deploy staging, production is untouched, and the record says `FAILURE` with `failed_stage: "Deploy staging"`.
-
-## Batch 9 — Rollback drill
-
-**Goal:** run the whole loop once more with a new role version, then prove you can return production to the previous release.
-
-**Steps**
-
-- [ ] In the role repo, change the index page wording and bump `VERSION` to `0.2.0` through a pull request; CI tags `v0.2.0`.
-- [ ] In the deploy repo, change the pin to `v0.2.0` through a pull request, merge, tag `release-2`.
-- [ ] Run `cd/deploy-webserver` with `ENVIRONMENT=production`, `RELEASE=release-2`.
-- [ ] Roll back: run the same job with `RELEASE=release-1`.
-
-**Done when**
-
-- After `release-2`, production smoke tests see the new wording.
-- After the rollback, production smoke tests see the `v0.1.0` wording again, and the second deploy in a row of `release-1` reports 0 changed.
-- Jenkins history shows three runs with three deploy records: release-1, release-2 and the rollback to release-1.
-
-Rollback is just a normal deploy of an older tag. It works cleanly because Molecule enforced idempotence in CI.
-
-## Batch 10 — Operator dashboard
-
-**Goal:** a non-technical person can see what is deployed where and how each deploy went, without opening Jenkins.
-
-**How it gets data:** a small backend calls the Jenkins API for `cd/deploy-webserver` builds and reads each build's `deploy-record.json`. It uses a read-only Jenkins API token held on the server, never in the browser.
-
-**Pages**
-
-| Page | Shows | Answers |
-| --- | --- | --- |
-| Overview | One card per environment: current release, role version, result colour, last deploy time | What is running where, and is it healthy? |
-| History | Newest first: when, environment, release, started by, approved by, result | What changed, and who did it? |
-| Detail | Stage timeline, host counts, plain summary, link to the Jenkins build | Why did it fail, and what was affected? |
-| Waiting for approval | Builds paused at the Approval stage | What is waiting on me? |
-
-**Plain-language statuses:** SUCCESS shows as Succeeded, FAILURE as Failed (with the stage, for example "Failed at Deploy staging; production was not touched"), ABORTED as Cancelled, a paused build as Waiting for approval, a run that deploys an older release as Rolled back.
-
-**Steps**
-
-- [ ] Build `cd-dashboard`: a small Python web app (for example Flask) with server-side Jenkins calls and four HTML pages.
-- [ ] Map Jenkins results to the plain statuses above.
-- [ ] Add a "Request a deploy" link to the Jenkins job's Build with Parameters page (lab only).
-- [ ] Run it on the workstation; no sign-in in the lab.
-
-**Done when**
-
-- Overview shows `release-1` on staging and production after the Batch 9 rollback.
-- History lists the Batch 8 and 9 runs, including the failure drill, explained in plain words.
-- A non-technical colleague answers "what is in production, and did the last deploy work?" in under a minute without help.
-
-## Batch 11 — Wrap-up and what comes after the lab
-
-**Goal:** the lab is documented well enough that someone else can repeat it, and the next phase is decided.
-
-**Steps**
-
-- [ ] A README in each repo: what it is, how to run it, how to test it.
-- [ ] A one-page operator guide with dashboard screenshots: reading status, requesting a deploy, what to do on a failure.
-- [ ] A rollback runbook (Batch 9, written as steps).
+- [x] README, onboarding, setup guide, evidence, troubleshooting (`docs/ci/`, pictures in `docs/images/`).
 - [ ] Lessons learned: what broke, what was slow, what surprised you.
-
-**Done when:** a teammate who has not seen the lab deploys `release-2` and rolls it back using only the READMEs.
 
 **Next phase, in suggested order**
 
 1. Builds on a separate agent instead of the built-in node; webhooks straight to a reachable Jenkins URL instead of the smee relay.
 2. Secrets from a vault (HashiCorp Vault or Ansible Vault) instead of Jenkins credentials.
-3. Jenkins permissions (Role-based Authorization Strategy plugin) so operators see only `cd/` jobs, or nothing but the dashboard.
-4. Dashboard sign-in and Deploy / Approve buttons that call Jenkins directly.
-5. Automatic version-bump pull requests in deploy repos (Renovate).
-6. More Molecule scenarios if roles must support RHEL 8 or 10, or multi-node layouts; a real-VM test scenario on pull requests.
+3. A multi-node VM test, for roles such as k3s with agents.
 
 ## Repo layout (reference)
 
@@ -613,28 +362,15 @@ Local folders sit side by side in `/home/bunny/`; each is its own GitHub repo, c
 ```text
 ansible-pipeline/                    # Batch 0 — the CI itself (this folder)
 ├── Jenkinsfile                      # central role CI: gates + release
+├── ci/molecule/                     # container/, vm/, shared/: the tests, copied into each build
 ├── ci/requirements-*.txt            # pinned tool versions for /opt/ci and /opt/checkov
-├── ci/.yamllint  ci/.ansible-lint  ci/.gitleaks.toml   # defaults; a role's own copy wins (Batch 2)
 ├── docs/PLAN.md                     # this plan
-└── docs/ci/                         # setup-guide, evidence, troubleshooting; later gates, onboarding, gate drills
+├── docs/ci/                         # setup guide, onboarding, evidence, troubleshooting
+└── docs/images/                     # pictures for the README and docs
 
-ansible-role-webserver/              # Batches 0–1 — example role and template; no pipeline code
+ansible-role-<name>/                 # one per role; no pipeline code
 ├── defaults/  tasks/  handlers/  templates/
 ├── meta/main.yml                    # also the marker file that makes a branch buildable
-├── meta/argument_specs.yml
-├── molecule/default/                # 1 × ubi9-init
+├── ci/                              # optional: site.yml, group_vars/{all,container,vm}.yml
 └── VERSION
-
-infra-lab/                           # Batch 6 — Terraform for the lab VMs
-├── modules/rhel9_vm/  envs/lab/
-└── Jenkinsfile                      # infra/lab-vm: plan → approval → apply
-
-deploy-webserver/                    # Batches 7–8 — what goes where
-├── requirements.yml  vars/  playbooks/  scripts/
-├── Jenkinsfile.checks               # pull request checks
-└── Jenkinsfile.deploy               # the CD job
-
-cd-dashboard/                        # Batch 10 — operator view
-├── app.py
-└── templates/
 ```
