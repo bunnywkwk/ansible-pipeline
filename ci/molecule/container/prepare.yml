@@ -14,6 +14,9 @@
         exclude:
           - "*-firmware"
           - microcode_ctl
+        # The image ships coreutils-single and curl-minimal; core wants the full
+        # coreutils and curl, as on the VM, so dnf may swap them.
+        allowerasing: true
         state: present
 
     - name: Prepare | Start firewalld, as on the VM

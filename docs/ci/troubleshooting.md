@@ -172,3 +172,13 @@ TASK [bunnywkwk.jenkins : PODMAN | Enable linger for jenkins]
 
 **Prevention:** before picking a test image, check its public repos have the packages a real host has.
 
+
+## Container test: `@core` depsolve error on the Rocky image
+
+**Seen** (2026-11-22, jenkins `staging` #8, registry #5, k3s #5, the first runs of the Rocky image): `Depsolve Error occurred: problem with installed package coreutils-single … conflicts with coreutils`, and the same for `curl-minimal` and `curl`.
+
+**Cause:** container images ship slim `coreutils-single` and `curl-minimal`; `@core` asks for the full `coreutils` and `curl`, and dnf will not remove installed packages by default.
+
+**Fix:** `allowerasing: true` on the `@core` task in `container/prepare.yml`: dnf swaps them for the full packages, as on the VM.
+
+**Prevention:** a package change to `prepare.yml` runs on one role branch before it is called done.
