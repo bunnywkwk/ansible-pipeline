@@ -32,7 +32,7 @@ A lab of a full Ansible role delivery pipeline on Jenkins, built **CI first**. C
 | Test containers | Rocky Linux 9 `ubi-init` + RHEL 9 minimal install (`@core`), rootless Podman as `jenkins` | RHEL 9 rebuild with every package in public repos, as in ansible-lockdown (was `ubi9-init` until 2026-11-14) |
 | RHEL versions | 9 only | One Molecule scenario: `default` |
 | Example role | `ansible-role-webserver`: nginx, custom index page, firewall port; also the template for new roles | Gives a clear smoke test later: HTTP 200 with the expected text |
-| Release tags | `VERSION` file in the role repo; Jenkins tags `v<VERSION>` on a green `main` | To release, bump `VERSION` in the pull request |
+| Release tags | A maintainer tags `main` by hand (`vX.Y.Z`), like ansible-lockdown | No version file to fight over; a release is a decision, not every merge (changed 2026-12-01 at your request: `VERSION` file, Version and Release stages removed) |
 
 **Lab machines**
 
@@ -45,7 +45,7 @@ A lab of a full Ansible role delivery pipeline on Jenkins, built **CI first**. C
 ```text
 ROLE CI · Jenkins role-ci/ · central Jenkinsfile from ansible-pipeline
   Push or PR to ansible-role-<name> ──► Secrets ──► Lint ──► Security ──► Container or VM test ──► Release tag
-  (role code only, no Jenkinsfile)      gitleaks    yamllint  Checkov     branch: container        v<VERSION>, PR merge only
+  (role code only, no Jenkinsfile)      gitleaks    yamllint  Checkov     branch: container        tag by hand on main
                                                     ansible-lint          PR: RHEL 9 VM
 ```
 
@@ -313,7 +313,7 @@ Release tags only a PR merge commit (two parents), so a new repo's first commit 
 - A change to the central `Jenkinsfile` reaches both roles on their next build (changed 2026-11-10: proven by the next real pipeline change, no edit made only for a test).
 - Following only `docs/ci/onboarding-a-role.md`, a new role reaches a green build.
 
-**CI is done here.** Its output for CD: role tags `v<VERSION>` that passed every gate.
+**CI is done here.** Its output for CD: role tags `vX.Y.Z` that passed every gate.
 
 ## Batch 5b — Container test like the VM
 
@@ -371,6 +371,5 @@ ansible-pipeline/                    # Batch 0 — the CI itself (this folder)
 ansible-role-<name>/                 # one per role; no pipeline code
 ├── defaults/  tasks/  handlers/  templates/
 ├── meta/main.yml                    # also the marker file that makes a branch buildable
-├── ci/                              # optional: site.yml, group_vars/{all,container,vm}.yml
-└── VERSION
+└── ci/                              # optional: site.yml, group_vars/{all,container,vm}.yml
 ```

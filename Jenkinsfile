@@ -6,8 +6,8 @@
 // What runs when:
 //   Push to a branch with no PR   Gates + container test
 //   PR opened or updated          Gates + VM test
-//   Merge to main                 Release only: the PR already tested this exact code
-// Gates, cheapest first: Secrets → Version → YAML lint → Ansible lint → Security.
+//   Merge to main                 Nothing: the PR already tested this exact code. A maintainer tags releases by hand.
+// Gates, cheapest first: Secrets → YAML lint → Ansible lint → Security.
 // Tool configs: a role's own .yamllint, .ansible-lint, .gitleaks.toml or .checkov.yml is picked up from its root;
 // without one, each tool's built-in defaults apply. Collections come from the role's requirements.yml (Molecule).
 pipeline {
@@ -45,17 +45,6 @@ pipeline {
               mkdir -p reports
               gitleaks version
               gitleaks git -v --redact --no-banner --log-opts=HEAD --report-format sarif --report-path reports/gitleaks.sarif .
-            '''
-          }
-        }
-
-        // Every build checks VERSION, so a bad one fails its pull request, not main after the merge.
-        stage('Version') {
-          steps {
-            sh '''
-              V=$(cat VERSION)
-              echo "$V" | grep -qxE '[0-9]+[.][0-9]+[.][0-9]+' || { echo "VERSION must be X.Y.Z, got '$V'"; exit 1; }
-              echo "VERSION $V"
             '''
           }
         }
@@ -160,31 +149,6 @@ pipeline {
             . /opt/ci/bin/activate
             terraform version | head -1
             bash molecule/vm/vm-test.sh test
-          '''
-        }
-      }
-    }
-
-    // main only: tag the commit a PR tested, v<VERSION>. An existing tag is never moved: skip instead.
-    stage('Release') {
-      when { branch 'main' }
-      steps {
-        withCredentials([usernamePassword(credentialsId: 'github-crendentials',
-                                          usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
-          sh '''
-            # Only a PR merge commit (two parents) was tested; a new repo's first commit is not.
-            if ! git rev-parse -q --verify 'HEAD^2' >/dev/null; then echo "Not a pull request merge: no release."; exit 0; fi
-            V=$(cat VERSION)        # format checked by the PR's Version stage
-            # Token read from the environment by git, never put in a URL or the log
-            H='!f() { echo "username=$GIT_USER"; echo "password=$GIT_TOKEN"; }; f'
-            if git -c credential.helper= -c credential.helper="$H" ls-remote --exit-code --tags origin "refs/tags/v$V" >/dev/null; then
-              echo "Tag v$V already exists: release skipped. Bump VERSION in a pull request to release."
-            else
-              # -f: local tag only, left over if an earlier push failed; the push itself never forces
-              git -c user.name=jenkins -c user.email=jenkins@localhost tag -fa "v$V" -m "Release v$V"
-              git -c credential.helper= -c credential.helper="$H" push origin "refs/tags/v$V"
-              echo "Released v$V at $(git rev-parse --short HEAD)"
-            fi
           '''
         }
       }

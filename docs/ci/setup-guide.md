@@ -163,13 +163,13 @@ git push (role repo) → GitHub webhook → smee.io → smee client → Jenkins 
 
 ## Batch 4 — Release and merge gate
 
-34. **Push the `Version` and `Release` stages** in `Jenkinsfile`: Version checks `VERSION` is `X.Y.Z` on every build; Release, on `main` only, tags the tested commit `v<VERSION>` unless the tag exists.
+34. **Push the `Version` and `Release` stages** in `Jenkinsfile`: Version checks `VERSION` is `X.Y.Z` on every build; Release, on `main` only, tags the tested commit `v<VERSION>` unless the tag exists. (Changed 2026-12-01: no Version or Release stage and no `VERSION` file; a maintainer tags releases by hand.)
 35. **Give the token Contents read and write** (step 3): Jenkins pushes the tag with it; without write, the push fails with 403.
 36. **Ruleset on the role's `main`** (Settings → Rules → Rulesets → New branch ruleset, Active, no bypass, default branch): restrict deletions, require a pull request, require status check `continuous-integration/jenkins/pr-head` with branches up to date, block force pushes.
 37. **Ruleset on the role's tags** (New tag ruleset, Active, pattern `v*`): restrict updates and deletions only; creation must stay allowed for Jenkins.
 38. **Ruleset on `ansible-pipeline` `main`:** restrict deletions and block force pushes; direct pushes stay allowed.
-39. **Merge the first pull request:** the `main` build ends with `Released v0.1.0 at <commit>`.
-40. **To release later:** change `VERSION` in a pull request; a merge without it prints `release skipped`.
+39. **Merge the first pull request:** the `main` build ends with `Released v0.1.0 at <commit>`. (Changed 2026-12-01: `main` builds run nothing; tag by hand.)
+40. **To release later:** tag a commit on `main` by hand (GitHub → Releases → Draft a new release, `v0.2.0`). (Changed 2026-12-01: no `VERSION` file, no Release stage.)
 
 ## Batch 4b — PR test on a VM
 
@@ -199,4 +199,4 @@ Do not use Jenkins "Copy from": it also copies every branch of the old job.
 9. **Webhook:** role repo → Settings → Webhooks → Add webhook. Payload URL = the smee URL (`grep -o 'https://smee.io/[^ ]*' ~/.config/systemd/user/smee-jenkins.service`), content type `application/json`, events Pushes and Pull requests.
 10. **Ruleset on `main`:** role repo → Settings → Rulesets → New branch ruleset, Enforcement status: Active, Target Branches: add target Include default branch. Turn on: restrict deletions, block force pushes, require a pull request with Allowed merge methods = Merge only, require status check `continuous-integration/jenkins/pr-head` with branches up to date. Type the check name by hand: a new repo has not run it yet.
 11. **Ruleset on tags:** New tag ruleset, Active, pattern `v*`. Turn on restrict updates and restrict deletions only: Jenkins must still create tags.
-12. **Test it:** push a branch, expect gates and container test green. Open a pull request, expect gates and VM test green. Merge it, expect `Released v<VERSION> at <commit>`.
+12. **Test it:** push a branch, expect gates and container test green. Open a pull request, expect gates and VM test green. Merge it; the `main` build runs nothing. Release by tagging `main` by hand.

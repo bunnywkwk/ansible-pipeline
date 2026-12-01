@@ -18,7 +18,6 @@ ansible-role-<name>/
 ├── templates/               # if needed
 ├── requirements.yml         # only if the role uses collections
 ├── ci/                      # optional: your test play and site variables (section 2)
-├── VERSION                  # X.Y.Z, e.g. 0.1.0
 └── README.md
 ```
 
@@ -102,7 +101,7 @@ In the PR console, look for `== Run 1`, `== Run 2` and `Idempotence: changed=0`.
 
 ## 6. Release
 
-Change `VERSION` (e.g. `0.1.0` → `0.2.0`) in the pull request. After the merge, the `main` build tags `v0.2.0` on the tested commit. A merge without a `VERSION` change releases nothing (`release skipped`). Released tags cannot be moved or deleted.
+A maintainer tags `main` by hand when it is time: GitHub → Releases → Draft a new release, target `main`, tag `v0.2.0`, notes, Publish. Or `git tag -a v0.2.0 -m v0.2.0 origin/main && git push origin v0.2.0`. No version file. Released tags cannot be moved or deleted.
 
 Users install a release by tag:
 
